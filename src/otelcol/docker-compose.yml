@@ -1,0 +1,274 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Official OpenTelemetry
+    # Collector image
+    # (otel/opentelemetry-
+    # collector on Docker Hub,
+    # the OpenTelemetry
+    # project's own image),
+    # version-pinned to the
+    # 0.166.0 tag for amd64
+    # and arm64 (verified from
+    # the registry manifest),
+    # not latest. The image is
+    # bundled unmodified.
+    # OpenTelemetry Collector
+    # is licensed under
+    # Apache-2.0, bundled
+    # dependencies under their
+    # own licences, and the
+    # OpenTelemetry name is a
+    # trademark of its owner
+    # (see the .lang, disclosed
+    # in all 26 languages). It
+    # receives traces, metrics
+    # and logs over OTLP/HTTP
+    # and writes them to the
+    # container log (debug
+    # exporter) and to a
+    # rotating file in the TOS
+    # data folder (file
+    # exporter), in one
+    # container on this one
+    # port. There is no
+    # external database and no
+    # forwarding to any backend
+    # in this package: the
+    # sample pipeline below is
+    # fixed, because the image
+    # has no shell or setup
+    # step that could seed an
+    # editable config file into
+    # the data folder, and the
+    # collector refuses to
+    # start when a config file
+    # named on its command line
+    # is missing (verified
+    # live), so the sample
+    # config is passed through
+    # the OTELCOL_CONFIG
+    # environment variable
+    # instead.
+    image: otel/opentelemetry-collector:0.166.0
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # The TOS data folder is
+    # mounted at /data and
+    # holds telemetry.jsonl,
+    # the rotating file the
+    # file exporter appends
+    # every received trace,
+    # metric and log record to
+    # (verified live).
+    # Privacy: telemetry can
+    # contain service names,
+    # attributes and log
+    # bodies sent by your
+    # applications; anyone who
+    # can read the app data
+    # folder can read all of
+    # it, and the same records
+    # also appear in the
+    # container log. Keep the
+    # folder private and back
+    # it up. Deleting the app
+    # data folder deletes the
+    # stored telemetry
+    # (disclosed in all 26
+    # languages).
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/data
+    # OTLP/HTTP port only
+    # (4318 inside the
+    # container, the
+    # collector's own OTLP/HTTP
+    # port) at <NAS>:18458:
+    # send traces to
+    # /v1/traces, metrics to
+    # /v1/metrics and logs to
+    # /v1/logs. OTLP/gRPC
+    # (4317), the internal
+    # health endpoint (13133,
+    # bound to 127.0.0.1 inside
+    # the container only) and
+    # every other collector
+    # port are NOT published
+    # (verified live: 4317
+    # refused). There is NO
+    # authentication at all
+    # (see below) and the HTTP
+    # is unencrypted: anyone
+    # who can reach this port
+    # can inject arbitrary
+    # traces, metrics and logs
+    # into the container log
+    # and telemetry.jsonl
+    # (verified live with no
+    # credentials). Trusted LAN
+    # only, never expose it to
+    # the internet (see the
+    # .lang, disclosed in all
+    # 26 languages). This is
+    # the only published port.
+    ports:
+      - "18458:4318"
+    # The sample collector
+    # config is passed as
+    # OTELCOL_CONFIG and read
+    # with --config=env:
+    # OTELCOL_CONFIG (below).
+    # It enables only the OTLP
+    # receiver over HTTP on
+    # 4318 (gRPC disabled),
+    # the debug and file
+    # exporters, and the
+    # health_check extension on
+    # 127.0.0.1:13133 inside
+    # the container. No
+    # credential is packaged
+    # and no exporter sends
+    # data anywhere off the
+    # NAS. Only the timezone
+    # and a loopback proxy
+    # bypass are set besides
+    # the config.
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      no_proxy: 127.0.0.1,localhost
+      OTELCOL_CONFIG: |
+        receivers:
+          otlp:
+            protocols:
+              http:
+                endpoint: 0.0.0.0:4318
+        exporters:
+          debug:
+            verbosity: detailed
+          file:
+            path: /data/telemetry.jsonl
+            rotation:
+              max_megabytes: 10
+              max_days: 7
+              max_backups: 3
+        extensions:
+          health_check:
+            endpoint: 127.0.0.1:13133
+        service:
+          extensions: [health_check]
+          telemetry:
+            metrics:
+              level: none
+          pipelines:
+            traces:
+              receivers: [otlp]
+              exporters: [debug, file]
+            metrics:
+              receivers: [otlp]
+              exporters: [debug, file]
+            logs:
+              receivers: [otlp]
+              exporters: [debug, file]
+    # user: "0:0" is
+    # DELIBERATE, same shape
+    # as Oxigraph / Loki. The
+    # image declares User
+    # 10001:10001 and has no
+    # shell or tools (only the
+    # /otelcol binary), so
+    # there is no setup step
+    # that could chown /data
+    # or drop privileges. A
+    # TOS data folder created
+    # root-owned would make
+    # telemetry.jsonl
+    # unwritable for uid 10001
+    # and the file exporter
+    # would fail. Running as
+    # root only affects file
+    # ownership inside the
+    # mounted data folder. No
+    # privileged mode, host
+    # networking or device
+    # access is needed (4318
+    # is above the privileged
+    # port range). This root
+    # reason is disclosed in
+    # the .lang in all 26
+    # languages and in the
+    # submission Remarks.
+    user: "0:0"
+    # No credential is
+    # packaged and the sample
+    # config sets up no
+    # authentication: the OTLP
+    # receiver accepts traces,
+    # metrics and logs from
+    # anyone who can reach the
+    # port (verified live:
+    # /v1/traces, /v1/metrics
+    # and /v1/logs all returned
+    # 200 with no credentials).
+    # Disclosed strongly in
+    # all 26 languages:
+    # trusted LAN only, never
+    # expose it to the
+    # internet.
+    # Third-party API
+    # disclosure: this package
+    # makes no third-party API
+    # calls and sends no data
+    # off the NAS; the only
+    # exporters are debug
+    # (container log) and file
+    # (telemetry.jsonl in the
+    # app data folder). The
+    # collector can forward to
+    # external backends only
+    # when an administrator
+    # configures such an
+    # exporter, which this
+    # fixed sample config does
+    # not. No analytics or
+    # telemetry about the NAS
+    # itself is sent (the
+    # collector's own metrics
+    # are disabled in the
+    # sample config). This is
+    # disclosed in the .lang
+    # in all 26 languages.
+    # The command reads the
+    # sample config from the
+    # OTELCOL_CONFIG
+    # environment variable
+    # above, replacing the
+    # image default
+    # --config /etc/otelcol/
+    # config.yaml (whose
+    # upstream sample also
+    # enables gRPC, Jaeger,
+    # Zipkin, pprof and zpages
+    # listeners this package
+    # deliberately does not
+    # run).
+    command: ["--config=env:OTELCOL_CONFIG"]
+    # No healthcheck: the
+    # image has no shell,
+    # curl, wget or any other
+    # tool, and the otelcol
+    # binary has no probe mode
+    # (validate and
+    # print-config only check
+    # the config, not the
+    # running server), so there
+    # is no in-container
+    # command that could probe
+    # the health_check endpoint
+    # on 127.0.0.1:13133. Same
+    # shape as Loki / Cortex.
+
+x-app-meta:
+  web:
+    port: 18458
+    protocol: http
