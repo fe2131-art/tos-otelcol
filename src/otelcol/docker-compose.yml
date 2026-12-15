@@ -170,35 +170,22 @@ services:
             logs:
               receivers: [otlp]
               exporters: [debug, file]
-    # user: "0:0" is
-    # DELIBERATE, same shape
-    # as Oxigraph / Loki. The
-    # image declares User
-    # 10001:10001 and has no
-    # shell or tools (only the
-    # /otelcol binary), so
-    # there is no setup step
-    # that could chown /data
-    # or drop privileges. A
-    # TOS data folder created
-    # root-owned would make
-    # telemetry.jsonl
-    # unwritable for uid 10001
-    # and the file exporter
-    # would fail. Running as
-    # root only affects file
-    # ownership inside the
-    # mounted data folder. No
-    # privileged mode, host
-    # networking or device
-    # access is needed (4318
-    # is above the privileged
-    # port range). This root
-    # reason is disclosed in
-    # the .lang in all 26
-    # languages and in the
-    # submission Remarks.
-    user: "0:0"
+    # V1 remediation 2026-12-15 (campaign batch B4): runs as
+    # uid/gid 10001:10001, the User the image itself declares
+    # (Docker Hub image config, both arches, verified
+    # 2026-12-15). The image has no shell or tools (only the
+    # /otelcol binary), so there is no setup step. The TOS
+    # installer chowns the app data folder (/data) to this
+    # UID, so telemetry.jsonl is writable by the file
+    # exporter. Healthcheck (F2/F7): this compose has NO
+    # healthcheck block — the image has no shell, curl, wget
+    # or any other tool, and the otelcol binary has no probe
+    # mode, so no in-container command can probe the
+    # health_check endpoint. This needs a healthcheck_exemption
+    # declaration in the AppSpec (統括へ記録) plus launch
+    # verification in the Remarks; it cannot be fixed in the
+    # compose alone.
+    user: "10001:10001"
     # No credential is
     # packaged and the sample
     # config sets up no
